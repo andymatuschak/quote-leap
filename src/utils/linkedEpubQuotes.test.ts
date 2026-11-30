@@ -120,11 +120,11 @@ describe("linkedEpubQuotes", () => {
 	});
 
 	it("normalizes Windows and repeated path separators", () => {
-		expect(normalizeComparablePath("C:\\Vault\\Books//Book.epub/")).toBe(
+		expect(normalizeComparablePath("C:\\Vault\\Books//Book.epub/", false)).toBe(
 			"C:/Vault/Books/Book.epub",
 		);
 		expect(normalizeComparablePath("C:\\VAULT\\Book.epub", true)).toBe("c:/vault/book.epub");
-		expect(normalizeComparablePath("\\\\server\\share\\Book.epub")).toBe(
+		expect(normalizeComparablePath("\\\\server\\share\\Book.epub", false)).toBe(
 			"//server/share/Book.epub",
 		);
 	});
