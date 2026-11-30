@@ -1,0 +1,139 @@
+import { Notice, Plugin, type PaneType, WorkspaceLeaf } from "obsidian";
+import { registerCommands } from "./commands";
+import {
+	createSourceLinkHandler,
+	handleReadingViewSourceLinks,
+	type SourceLinkOrigin,
+} from "./extensions/sourceLinkHandler";
+import { PdfReaderManager } from "./ui/pdfReaderManager";
+import { failedQuoteHighlighter } from "./extensions/failedQuoteHighlighter";
+import { quoteDirectiveAction } from "./extensions/quoteDirectiveAction";
+import { EpubReaderView, EPUB_READER_VIEW_TYPE } from "./ui/epubReaderView";
+import { persistedEpubReaderState, persistedVaultEpubPath } from "./utils/epubReaderState";
+import { resolveVaultEpubPath } from "./utils/vaultEpubPath";
+
+export default class QuoteLeapPlugin extends Plugin {
+	private pdfReaders!: PdfReaderManager;
+	onload(): void {
+		registerCommands(this);
+
+		this.registerView(EPUB_READER_VIEW_TYPE, (leaf) => new EpubReaderView(leaf));
+
+		this.pdfReaders = this.addChild(new PdfReaderManager(this.app));
+		this.registerEditorExtension(createSourceLinkHandler(this.sourceLinkHandlerConfig()));
+		this.registerMarkdownPostProcessor((element, context) => {
+			handleReadingViewSourceLinks(element, context, this.sourceLinkHandlerConfig());
+		});
+
+		this.registerEditorExtension(failedQuoteHighlighter);
+		this.registerEditorExtension(quoteDirectiveAction);
+	}
+
+	/**
+	 * Find an existing leaf showing the given EPUB
+	 */
+	private findExistingEpubLeaf(epubPath: string): WorkspaceLeaf | null {
+		const leaves = this.app.workspace.getLeavesOfType(EPUB_READER_VIEW_TYPE);
+		for (const leaf of leaves) {
+			if (leaf.view instanceof EpubReaderView && leaf.view.isDisplayingEpub(epubPath)) {
+				return leaf;
+			}
+
+			const vaultPath = persistedVaultEpubPath(leaf.getViewState().state);
+			if (vaultPath && resolveVaultEpubPath(this.app.vault, vaultPath) === epubPath)
+				return leaf;
+		}
+		return null;
+	}
+
+	async openEpubInView(
+		epubPath: string,
+		selector?: { exact: string; prefix?: string; suffix?: string },
+		newLeaf?: PaneType | boolean,
+		isVaultPath?: boolean,
+		origin?: SourceLinkOrigin,
+	): Promise<void> {
+		const vaultPath = isVaultPath ? epubPath : null;
+		let resolvedPath = epubPath;
+		if (vaultPath) {
+			const resolvedVaultPath = resolveVaultEpubPath(this.app.vault, vaultPath);
+			if (!resolvedVaultPath) {
+				new Notice("Couldn’t open the book from the vault");
+				return;
+			}
+			resolvedPath = resolvedVaultPath;
+		}
+
+		let leaf: WorkspaceLeaf;
+
+		if (newLeaf) {
+			leaf = this.app.workspace.getLeaf(newLeaf);
+		} else {
+			// Default: Try to reuse existing leaf showing this EPUB
+			const existingLeaf = this.findExistingEpubLeaf(resolvedPath);
+			if (existingLeaf) {
+				leaf = existingLeaf;
+			} else {
+				// No existing leaf - open in split (first time opening this EPUB)
+				leaf = this.app.workspace.getLeaf("split", "vertical");
+			}
+		}
+
+		if (!newLeaf) {
+			await this.app.workspace.revealLeaf(leaf);
+			await leaf.loadIfDeferred();
+			if (
+				leaf.view instanceof EpubReaderView &&
+				(await leaf.view.navigateInLoadedBook(
+					resolvedPath,
+					selector,
+					origin?.sourcePath,
+					origin?.leaf ?? null,
+				))
+			) {
+				return;
+			}
+		}
+
+		await leaf.setViewState({
+			type: EPUB_READER_VIEW_TYPE,
+			state: persistedEpubReaderState(vaultPath),
+		});
+		await leaf.loadIfDeferred();
+		if (leaf.view instanceof EpubReaderView) {
+			if (vaultPath) {
+				await leaf.view.navigateInLoadedBook(
+					resolvedPath,
+					selector,
+					origin?.sourcePath,
+					origin?.leaf ?? null,
+				);
+			} else {
+				await leaf.view.openEpubFile(
+					resolvedPath,
+					null,
+					selector,
+					origin?.sourcePath,
+					origin?.leaf ?? null,
+				);
+			}
+		}
+
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	private sourceLinkHandlerConfig(): Parameters<typeof createSourceLinkHandler>[0] {
+		return {
+			openEpubInView: (epubPath, selector, newLeaf, isVaultPath, origin) => {
+				void this.openEpubInView(epubPath, selector, newLeaf, isVaultPath, origin);
+			},
+			openPdfInView: (link, newLeaf, origin) => {
+				void this.pdfReaders.open(link, newLeaf, origin).catch((error: unknown) => {
+					new Notice(
+						error instanceof Error ? error.message : "Couldn’t open the PDF citation",
+					);
+				});
+			},
+		};
+	}
+}

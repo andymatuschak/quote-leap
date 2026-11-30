@@ -1,0 +1,23 @@
+# vscode
+.vscode/
+
+# Intellij
+*.iml
+.idea/
+
+# dependencies and generated output
+node_modules/
+dist/
+main.js
+*.map
+
+# Obsidian local plugin data and test vault
+data.json
+test-vault/
+
+# local development tools
+.conductor/
+.hotreload
+
+# macOS Finder metadata
+.DS_Store

@@ -1,0 +1,11 @@
+{
+	"id": "quote-leap",
+	"name": "Quote Leap",
+	"version": "0.1.0",
+	"minAppVersion": "1.15.1",
+	"description": "Turn dictated quotations into cited block quotes linked to source documents.",
+	"author": "Andy Matuschak",
+	"authorUrl": "https://github.com/andymatuschak",
+	"fundingUrl": "https://patreon.com/quantumcountry",
+	"isDesktopOnly": true
+}
