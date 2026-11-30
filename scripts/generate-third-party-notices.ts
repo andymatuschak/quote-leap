@@ -101,7 +101,8 @@ async function bundledPackageNames(): Promise<string[]> {
 	if (!sourcemap) throw new Error("The dependency audit build did not produce a source map");
 	const { sources } = (await sourcemap.json()) as { sources: string[] };
 	const names = new Set<string>();
-	for (const source of sources) {
+	for (const sourcePath of sources) {
+		const source = sourcePath.replaceAll("\\", "/");
 		const marker = "node_modules/";
 		const markerIndex = source.lastIndexOf(marker);
 		if (markerIndex < 0) continue;
