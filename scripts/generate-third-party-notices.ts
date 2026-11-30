@@ -159,7 +159,7 @@ async function packageNotice(spec: NoticeSpec): Promise<string> {
 		`Source: ${repositoryUrl(metadata)}`,
 		"================================================================================",
 		...(spec.provenance ? [spec.provenance, ""] : []),
-		license.trim(),
+		license.trim().replaceAll("\r\n", "\n"),
 	].join("\n");
 }
 
@@ -190,7 +190,7 @@ const outputPath = "THIRD_PARTY_NOTICES.txt";
 if (process.argv.includes("--check")) {
 	let existing = "";
 	try {
-		existing = await readFile(outputPath, "utf8");
+		existing = (await readFile(outputPath, "utf8")).replaceAll("\r\n", "\n");
 	} catch {
 		// Report the same actionable error for a missing or stale file.
 	}
