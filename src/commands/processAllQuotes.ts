@@ -1,7 +1,7 @@
 import { Notice, MarkdownView } from "obsidian";
 import { EditorView } from "@codemirror/view";
 import type QuoteLeapPlugin from "../main";
-import type { QuoteProcessResult } from "../types";
+import type { QuoteParagraph, QuoteProcessResult } from "../types";
 import type { SourceDocument } from "../sources/types";
 import { detectQuoteParagraphs } from "../quoteDetection";
 import { SourceSelector } from "../ui/sourceSelector";
@@ -69,93 +69,112 @@ export async function processAllQuotes(plugin: QuoteLeapPlugin): Promise<void> {
 		view.file?.path !== notePath ||
 		view.editor !== editor ||
 		editor.getValue() !== content;
+	new SourceSelector(view.app, (source) => {
+		processQuoteBatch(view, quotes, source, noteChanged);
+	}).open();
+}
+
+export function processQuoteBatch(
+	view: MarkdownView,
+	quotes: readonly QuoteParagraph[],
+	source: SourceDocument,
+	noteChanged: () => boolean,
+): void {
+	void applyQuoteBatch(view, quotes, source, noteChanged).catch((error: unknown) => {
+		console.error("Quote Leap could not process all quotes.", error);
+		new Notice("Couldn’t process all quotes");
+	});
+}
+
+async function applyQuoteBatch(
+	view: MarkdownView,
+	quotes: readonly QuoteParagraph[],
+	source: SourceDocument,
+	noteChanged: () => boolean,
+): Promise<void> {
+	if (quotes.length > MAX_PROCESS_ALL_DIRECTIVES) {
+		new Notice(`Process at most ${MAX_PROCESS_ALL_DIRECTIVES} quotes at a time`);
+		return;
+	}
+	const editor = view.editor;
+	const editorView = getEditorView(view);
 	const timerWindow = view.containerEl.ownerDocument.defaultView ?? window;
 	const yieldToUi = (): Promise<void> =>
 		new Promise((resolve) => timerWindow.setTimeout(resolve, 0));
 
-	const processSelectedSource = async (source: SourceDocument): Promise<void> => {
-		if (noteChanged()) {
-			new Notice("The note changed while choosing a source. Run the command again.");
-			return;
-		}
+	if (noteChanged()) {
+		new Notice("The note changed while choosing a source. Run the command again.");
+		return;
+	}
 
-		const results: QuoteProcessResult[] = [];
-		const failedQuoteRanges: Array<{ from: number; to: number }> = [];
-		let noMatchCount = 0;
-		let multipleMatchCount = 0;
-		let tooLargeCount = 0;
-		let lastYield = timerWindow.performance.now();
+	const results: QuoteProcessResult[] = [];
+	const failedQuoteRanges: Array<{ from: number; to: number }> = [];
+	let noMatchCount = 0;
+	let multipleMatchCount = 0;
+	let tooLargeCount = 0;
+	let lastYield = timerWindow.performance.now();
 
-		try {
-			for (const quote of quotes) {
-				const result = processQuoteWithSource(quote, source);
-				results.push(result);
+	try {
+		for (const quote of quotes) {
+			const result = processQuoteWithSource(quote, source);
+			results.push(result);
 
-				switch (result.status) {
-					case "success":
-						break;
-					case "no-match":
-						noMatchCount++;
-						failedQuoteRanges.push({ from: quote.startOffset, to: quote.endOffset });
-						break;
-					case "multiple-matches":
-						multipleMatchCount++;
-						failedQuoteRanges.push({ from: quote.startOffset, to: quote.endOffset });
-						break;
-					case "too-large":
-						tooLargeCount++;
-						failedQuoteRanges.push({ from: quote.startOffset, to: quote.endOffset });
-						break;
-				}
+			switch (result.status) {
+				case "success":
+					break;
+				case "no-match":
+					noMatchCount++;
+					failedQuoteRanges.push({ from: quote.startOffset, to: quote.endOffset });
+					break;
+				case "multiple-matches":
+					multipleMatchCount++;
+					failedQuoteRanges.push({ from: quote.startOffset, to: quote.endOffset });
+					break;
+				case "too-large":
+					tooLargeCount++;
+					failedQuoteRanges.push({ from: quote.startOffset, to: quote.endOffset });
+					break;
+			}
 
-				if (timerWindow.performance.now() - lastYield >= PROCESSING_YIELD_INTERVAL_MS) {
-					await yieldToUi();
-					lastYield = timerWindow.performance.now();
-					if (noteChanged()) {
-						new Notice(
-							"The note changed while quotes were processing. No changes were made.",
-						);
-						return;
-					}
+			if (timerWindow.performance.now() - lastYield >= PROCESSING_YIELD_INTERVAL_MS) {
+				await yieldToUi();
+				lastYield = timerWindow.performance.now();
+				if (noteChanged()) {
+					new Notice(
+						"The note changed while quotes were processing. No changes were made.",
+					);
+					return;
 				}
 			}
-		} finally {
-			clearAlignmentSourceCache();
 		}
+	} finally {
+		clearAlignmentSourceCache();
+	}
 
-		if (noteChanged()) {
-			new Notice("The note changed while quotes were processing. No changes were made.");
-			return;
+	if (noteChanged()) {
+		new Notice("The note changed while quotes were processing. No changes were made.");
+		return;
+	}
+
+	if (editorView && failedQuoteRanges.length > 0) {
+		editorView.dispatch({ effects: setFailedQuotes.of(failedQuoteRanges) });
+	}
+
+	applyQuoteResults(editor, quotes, results);
+
+	if (editorView && failedQuoteRanges.length > 0) {
+		const mappedRanges = editorView.state.field(failedRangesField);
+		if (mappedRanges.length > 0) {
+			const firstFailed = mappedRanges[0]!;
+			editorView.dispatch({
+				effects: EditorView.scrollIntoView(firstFailed.from, { y: "center" }),
+			});
 		}
+	}
 
-		if (editorView && failedQuoteRanges.length > 0) {
-			editorView.dispatch({ effects: setFailedQuotes.of(failedQuoteRanges) });
-		}
-
-		applyQuoteResults(editor, quotes, results);
-
-		if (editorView && failedQuoteRanges.length > 0) {
-			const mappedRanges = editorView.state.field(failedRangesField);
-			if (mappedRanges.length > 0) {
-				const firstFailed = mappedRanges[0]!;
-				editorView.dispatch({
-					effects: EditorView.scrollIntoView(firstFailed.from, { y: "center" }),
-				});
-			}
-		}
-
-		const parts: string[] = [];
-		if (noMatchCount > 0) parts.push(`${noMatchCount} failed to match`);
-		if (multipleMatchCount > 0) parts.push(`${multipleMatchCount} matched multiple locations`);
-		if (tooLargeCount > 0) parts.push(`${tooLargeCount} exceeded the fuzzy-match limit`);
-		new Notice(parts.length > 0 ? parts.join("\n") : "All quotes matched");
-	};
-
-	// Prompt user to select source document
-	new SourceSelector(plugin.app, (source: SourceDocument) => {
-		void processSelectedSource(source).catch((error: unknown) => {
-			console.error("Quote Leap could not process all quotes.", error);
-			new Notice("Couldn’t process all quotes");
-		});
-	}).open();
+	const parts: string[] = [];
+	if (noMatchCount > 0) parts.push(`${noMatchCount} failed to match`);
+	if (multipleMatchCount > 0) parts.push(`${multipleMatchCount} matched multiple locations`);
+	if (tooLargeCount > 0) parts.push(`${tooLargeCount} exceeded the fuzzy-match limit`);
+	new Notice(parts.length > 0 ? parts.join("\n") : "All quotes matched");
 }

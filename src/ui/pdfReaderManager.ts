@@ -19,7 +19,6 @@ import {
 import { collectLinkedPdfQuotes, pdfLinkKey } from "../utils/linkedPdfQuotes";
 import type { ParsedPdfLink } from "../utils/pdfLinkParser";
 import { RevisionCache } from "../utils/revisionCache";
-import { requireSupportedSourceSize } from "../utils/sourceLimits";
 import { NativePdfAdapter } from "./nativePdfAdapter";
 
 type AnchorIndex = ReturnType<typeof createPdfAnchorIndex>;
@@ -264,7 +263,6 @@ export class PdfReaderManager extends Component {
 				.catch(() => {})
 				.then(async () => {
 					if (this.disposed) throw new Error("Quote Leap was unloaded");
-					requireSupportedSourceSize(file.stat.size);
 					const data = await this.app.vault.readBinary(file);
 					const parsed = await parsePdf(data, await loadObsidianPdfRuntime());
 					if (key !== revision(file))

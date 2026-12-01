@@ -4,6 +4,7 @@ import type QuoteLeapPlugin from "../main";
 import type { QuoteParagraph, QuoteProcessResult } from "../types";
 import type { SourceDocument } from "../sources/types";
 import { detectQuoteParagraphs } from "../quoteDetection";
+import { processQuoteBatch } from "./processAllQuotes";
 import { SourceSelector } from "../ui/sourceSelector";
 import { processQuoteWithSource, applyQuoteResults } from "./quoteProcessor";
 import { setFailedQuotes, clearFailedQuotes } from "../extensions/failedQuoteHighlighter";
@@ -39,14 +40,19 @@ export async function processQuoteUnderCursor(plugin: QuoteLeapPlugin): Promise<
 }
 
 /** Process a directive in its own editor without moving the cursor. */
-export function processQuoteAtOffset(view: MarkdownView, offset: number): void {
+export function processQuoteAtOffset(
+	view: MarkdownView,
+	offset: number,
+	offerProcessAll = false,
+): void {
 	const editor = view.editor;
 	const editorView = getEditorView(view);
 	const content = editor.getValue();
 	const file = view.file;
 	const notePath = file?.path;
 
-	const quote = findQuoteAtOffset(content, offset);
+	const quotes = detectQuoteParagraphs(content);
+	const quote = quotes.find((quote) => offset >= quote.startOffset && offset <= quote.endOffset);
 	if (!quote) {
 		new Notice("Cursor is not in a quote paragraph");
 		return;
@@ -54,65 +60,73 @@ export function processQuoteAtOffset(view: MarkdownView, offset: number): void {
 
 	editorView?.dispatch({ effects: clearFailedQuotes.of(undefined) });
 
-	// Prompt user to select source document
-	new SourceSelector(view.app, (source: SourceDocument) => {
-		if (
-			view.leaf.view !== view ||
-			view.file !== file ||
-			view.file?.path !== notePath ||
-			view.editor !== editor ||
-			editor.getValue() !== content
-		) {
-			new Notice("The note changed while choosing a source. Run the command again.");
-			return;
-		}
-		let result: QuoteProcessResult;
-		try {
-			result = processQuoteWithSource(quote, source);
-		} finally {
-			clearAlignmentSourceCache();
-		}
-		applyQuoteResults(editor, [quote], [result]);
+	const noteChanged = (): boolean =>
+		view.leaf.view !== view ||
+		view.file !== file ||
+		view.file?.path !== notePath ||
+		view.editor !== editor ||
+		editor.getValue() !== content;
 
-		// Show notice based on result status
-		switch (result.status) {
-			case "success":
-				new Notice("Quote processed successfully");
-				break;
-			case "no-match":
-				new Notice("No matching text found in source document");
-				// Highlight the failed quote
-				if (editorView) {
-					editorView.dispatch({
-						effects: setFailedQuotes.of([
-							{ from: quote.startOffset, to: quote.endOffset },
-						]),
-					});
-				}
-				break;
-			case "too-large":
-				new Notice("Quotation is too large for fuzzy matching");
-				if (editorView) {
-					editorView.dispatch({
-						effects: setFailedQuotes.of([
-							{ from: quote.startOffset, to: quote.endOffset },
-						]),
-					});
-				}
-				break;
-			case "multiple-matches":
-				new Notice("Found multiple possible matches");
-				// Highlight as failed (ambiguous match)
-				if (editorView) {
-					editorView.dispatch({
-						effects: setFailedQuotes.of([
-							{ from: quote.startOffset, to: quote.endOffset },
-						]),
-					});
-				}
-				break;
-		}
-	}).open();
+	new SourceSelector(
+		view.app,
+		(source: SourceDocument, processAll) => {
+			if (noteChanged()) {
+				new Notice("The note changed while choosing a source. Run the command again.");
+				return;
+			}
+			if (processAll) {
+				processQuoteBatch(view, quotes, source, noteChanged);
+				return;
+			}
+			let result: QuoteProcessResult;
+			try {
+				result = processQuoteWithSource(quote, source);
+			} finally {
+				clearAlignmentSourceCache();
+			}
+			applyQuoteResults(editor, [quote], [result]);
+
+			// Show notice based on result status
+			switch (result.status) {
+				case "success":
+					new Notice("Quote processed successfully");
+					break;
+				case "no-match":
+					new Notice("No matching text found in source document");
+					// Highlight the failed quote
+					if (editorView) {
+						editorView.dispatch({
+							effects: setFailedQuotes.of([
+								{ from: quote.startOffset, to: quote.endOffset },
+							]),
+						});
+					}
+					break;
+				case "too-large":
+					new Notice("Quotation is too large for fuzzy matching");
+					if (editorView) {
+						editorView.dispatch({
+							effects: setFailedQuotes.of([
+								{ from: quote.startOffset, to: quote.endOffset },
+							]),
+						});
+					}
+					break;
+				case "multiple-matches":
+					new Notice("Found multiple possible matches");
+					// Highlight as failed (ambiguous match)
+					if (editorView) {
+						editorView.dispatch({
+							effects: setFailedQuotes.of([
+								{ from: quote.startOffset, to: quote.endOffset },
+							]),
+						});
+					}
+					break;
+			}
+		},
+		offerProcessAll && quotes.length > 1,
+	).open();
 }
 
 /**

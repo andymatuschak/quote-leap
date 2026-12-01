@@ -42,17 +42,58 @@ async function openNativeFileDialog(options: {
  * Unified modal for selecting source documents from either the vault or external files.
  */
 export class SourceSelector extends Modal {
-	private onChoose: (source: SourceDocument) => void;
+	private processAll: boolean;
 
-	constructor(app: App, onChoose: (source: SourceDocument) => void) {
+	constructor(
+		app: App,
+		private readonly onChoose: (source: SourceDocument, processAll: boolean) => void,
+		private readonly offerProcessAll = false,
+	) {
 		super(app);
-		this.onChoose = onChoose;
+		this.processAll = offerProcessAll;
 	}
 
 	onOpen(): void {
 		const { contentEl } = this;
 		contentEl.empty();
 		contentEl.createEl("h4", { text: "Select source document" });
+
+		if (this.offerProcessAll) {
+			const setting = new Setting(contentEl);
+			const id = `quote-leap-process-all-${crypto.randomUUID()}`;
+			setting.nameEl.createEl("label", {
+				text: "Process all quotes in note",
+				attr: { for: id },
+			});
+			const checkbox = setting.controlEl.createEl("input", {
+				type: "checkbox",
+				attr: { id },
+			});
+			checkbox.checked = this.processAll;
+			checkbox.addEventListener("change", () => {
+				this.processAll = checkbox.checked;
+			});
+		}
+
+		const shownPaths = new Set<string>();
+		for (const leaf of this.app.workspace.getLeavesOfType("pdf")) {
+			// Saved view state also identifies PDFs in tabs Obsidian hasn't loaded yet.
+			const path = leaf.getViewState().state?.file;
+			if (typeof path !== "string" || shownPaths.has(path)) continue;
+			const file = this.app.vault.getFileByPath(path);
+			if (file?.extension.toLowerCase() !== "pdf") continue;
+			shownPaths.add(path);
+			const folder = path.slice(0, Math.max(0, path.lastIndexOf("/")));
+			new Setting(contentEl)
+				.setName(file.name)
+				.setDesc(folder ? `Open PDF · ${folder}` : "Open PDF")
+				.addButton((btn) =>
+					btn.setButtonText("Use PDF").onClick(() => {
+						this.close();
+						void this.handleVaultFile(file);
+					}),
+				);
+		}
 
 		new Setting(contentEl)
 			.setName("Choose file from vault")
@@ -92,20 +133,20 @@ export class SourceSelector extends Modal {
 		try {
 			const ext = file.extension.toLowerCase();
 			if (ext === "epub" || ext === "pdf") {
-				requireSupportedSourceSize(file.stat.size);
+				if (ext === "epub") requireSupportedSourceSize(file.stat.size);
 				const content = await this.app.vault.readBinary(file);
-				requireSupportedSourceSize(content.byteLength);
+				if (ext === "epub") requireSupportedSourceSize(content.byteLength);
 				const source =
 					ext === "epub"
 						? await createEpubSource(file.path, content, "vault")
 						: await this.readPdf(file.path, content, "vault");
-				this.onChoose(source);
+				this.onChoose(source, this.processAll);
 			} else {
 				requireSupportedTextSourceSize(file.stat.size);
 				const content = await this.app.vault.read(file);
 				requireSupportedTextSourceSize(content.length);
 				const source = createTextFileSource(file.path, content, "vault");
-				this.onChoose(source);
+				this.onChoose(source, this.processAll);
 			}
 		} catch (error) {
 			new Notice(
@@ -128,24 +169,26 @@ export class SourceSelector extends Modal {
 
 			const ext = extname(filePath).slice(1).toLowerCase();
 			const requireSize =
-				ext === "epub" || ext === "pdf"
-					? requireSupportedSourceSize
-					: requireSupportedTextSourceSize;
+				ext === "pdf"
+					? undefined
+					: ext === "epub"
+						? requireSupportedSourceSize
+						: requireSupportedTextSourceSize;
 			const content = await readBoundedRegularFile(filePath, requireSize);
 
 			if (ext === "epub") {
 				requireSupportedSourceSize(content.byteLength);
 				const source = await createEpubSource(filePath, content, "external");
-				this.onChoose(source);
+				this.onChoose(source, this.processAll);
 			} else if (ext === "pdf") {
 				const source = await this.readPdf(filePath, content, "external");
-				this.onChoose(source);
+				this.onChoose(source, this.processAll);
 			} else {
 				requireSupportedTextSourceSize(content.byteLength);
 				const decoder = new TextDecoder("utf-8");
 				const text = decoder.decode(content);
 				const source = createTextFileSource(filePath, text, "external");
-				this.onChoose(source);
+				this.onChoose(source, this.processAll);
 			}
 		} catch (error) {
 			new Notice(

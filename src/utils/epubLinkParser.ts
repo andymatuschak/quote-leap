@@ -82,6 +82,31 @@ export function parseTextQuoteSelector(
 	return parseKeyValuePairs(inner);
 }
 
+export function parseStrictTextQuoteSelector(fragment: string): TextQuoteSelectorFragment | null {
+	// Require complete delimiters and reject duplicate or unknown fields.
+	const inner =
+		fragment.startsWith("selector%28") && fragment.endsWith("%29")
+			? fragment.slice(11, -3)
+			: fragment.startsWith("selector(") && fragment.endsWith(")")
+				? fragment.slice(9, -1)
+				: null;
+	if (inner === null) return null;
+	const keys = new Set<string>();
+	for (const pair of inner.split(",")) {
+		const equal = pair.indexOf("=");
+		if (equal < 1) return null;
+		const key = pair.slice(0, equal);
+		if (!["type", "exact", "prefix", "suffix"].includes(key) || keys.has(key)) return null;
+		keys.add(key);
+		if (key === "type" && pair.slice(equal + 1) !== "TextQuoteSelector") return null;
+	}
+	if (!keys.has("type")) return null;
+	const parsed = parseTextQuoteSelector(fragment);
+	if (!parsed || typeof parsed.exact !== "string") return null;
+	const selector = { exact: parsed.exact, prefix: parsed.prefix, suffix: parsed.suffix };
+	return selector;
+}
+
 /**
  * Extract EPUB path and selector from a link
  * Handles:

@@ -17,9 +17,11 @@ await mock.module("obsidian", () => ({
 const { createSourceLinkHandler } = await import("../../src/extensions/sourceLinkHandler");
 const markdown = "> Excerpt [↗](<Books/100%2520proof.pdf#page=2&selection=1,0,1,5>)";
 const pdfCalls: Array<{ path: string; pane: unknown }> = [];
+const markdownCalls: string[] = [];
 const epubCalls: string[] = [];
 const plugin = createSourceLinkHandler({
 	openPdfInView: (link, pane) => pdfCalls.push({ path: link.pdfPath, pane }),
+	openMarkdownInView: (link) => markdownCalls.push(link.markdownPath),
 	openEpubInView: (path) => epubCalls.push(path),
 });
 // Use the actual installed listener with CodeMirror's editor coordinates stubbed.
@@ -91,4 +93,19 @@ const codeLine = "[↗](Books/Example.epub)";
 assert(!click("<span data-click>↗</span>", { line: codeLine }));
 assert(click(label, { line: codeLine }));
 assert.deepEqual(epubCalls, ["Books/Example.epub"]);
+assert(
+	click(label, {
+		line: "[↗](<Notes/100%2520proof.md#selector%28type=TextQuoteSelector,exact=quoted%20text%29>)",
+	}),
+);
+assert.deepEqual(markdownCalls, ["Notes/100%20proof.md"]);
+assert(!click(label, { line: "[↗](<Notes/Reading.md#Heading>)" }));
+assert(
+	!click(label, { line: "[↗](<../Reading.md#selector%28type=TextQuoteSelector,exact=text%29>)" }),
+);
+assert(
+	!click(label, {
+		line: "[↗](<file:///Reading.md#selector%28type=TextQuoteSelector,exact=text%29>)",
+	}),
+);
 stdout.write("Source link activation regressions passed\n");

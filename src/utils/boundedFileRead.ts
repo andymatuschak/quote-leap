@@ -1,15 +1,15 @@
 import { open } from "fs/promises";
 
-/** Read one regular file through a stable handle, checking its size as it grows. */
+/** Read one regular file through a stable handle, rejecting growth and applying an optional size limit. */
 export async function readBoundedRegularFile(
 	path: string,
-	requireSupportedSize: (size: number) => void,
+	requireSupportedSize?: (size: number) => void,
 ): Promise<ArrayBuffer> {
 	const file = await open(path, "r");
 	try {
 		const metadata = await file.stat();
 		if (!metadata.isFile()) throw new Error("Source is not a regular file");
-		requireSupportedSize(metadata.size);
+		requireSupportedSize?.(metadata.size);
 
 		const result = new Uint8Array(metadata.size);
 		let bytesRead = 0;

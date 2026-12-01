@@ -14,11 +14,13 @@ import {
 	type TextQuoteSelectorFragment,
 	type ParsedEpubLink,
 } from "../utils/epubLinkParser";
+import { parseMarkdownLink, type ParsedMarkdownLink } from "../utils/markdownLinkParser";
 import { markdownLinkDestinations } from "../utils/linkedEpubQuotes";
 import { parsePdfLink, type ParsedPdfLink } from "../utils/pdfLinkParser";
 import { sourceHrefForRenderedLink } from "../utils/renderedSourceLink";
 
 export interface SourceLinkHandlerConfig {
+	openMarkdownInView: (link: ParsedMarkdownLink, newLeaf?: PaneType) => void;
 	openEpubInView: (
 		epubPath: string,
 		selector?: TextQuoteSelectorFragment,
@@ -38,7 +40,7 @@ export interface SourceLinkOrigin {
 	sourcePath?: string;
 }
 
-type ParsedSourceLink = ParsedEpubLink | ParsedPdfLink;
+type ParsedSourceLink = ParsedEpubLink | ParsedPdfLink | ParsedMarkdownLink;
 
 function parseSourceLink(href: string): ParsedSourceLink | null {
 	const epub = parseEpubLink(href);
@@ -46,7 +48,8 @@ function parseSourceLink(href: string): ParsedSourceLink | null {
 	const pdf = parsePdfLink(href);
 	// External PDFs remain in the system viewer. Ordinary PDF/page links retain
 	// Obsidian's normal behavior; Quote Leap handles anchored citations only.
-	return pdf?.isVaultPath && (pdf.selector || pdf.selection) ? pdf : null;
+	if (pdf?.isVaultPath && (pdf.selector || pdf.selection)) return pdf;
+	return parseMarkdownLink(href);
 }
 
 /**
@@ -112,6 +115,10 @@ function openParsedLink(
 	event: MouseEvent,
 	origin?: SourceLinkOrigin,
 ): void {
+	if ("markdownPath" in parsed) {
+		config.openMarkdownInView(parsed, requestedPane(event));
+		return;
+	}
 	if ("pdfPath" in parsed) {
 		config.openPdfInView(parsed, requestedPane(event), origin);
 		return;

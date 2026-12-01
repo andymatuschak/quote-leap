@@ -5,7 +5,6 @@ import { createPdfSourceFromParsed } from "../src/sources/pdf/pdfSource";
 import { findMatches } from "../src/fuzzyMatcher";
 import { formatBlockQuoteWithSource } from "../src/utils/blockQuoteFormatter";
 import { readBoundedRegularFile } from "../src/utils/boundedFileRead";
-import { requireSupportedSourceSize } from "../src/utils/sourceLimits";
 
 const [path, query] = process.argv.slice(2);
 if (!path) {
@@ -13,10 +12,7 @@ if (!path) {
 	process.exit(1);
 }
 const started = performance.now();
-const parsed = await parsePdf(
-	await readBoundedRegularFile(path, requireSupportedSourceSize),
-	pdfjs,
-);
+const parsed = await parsePdf(await readBoundedRegularFile(path), pdfjs);
 const source = createPdfSourceFromParsed(path, parsed, "external");
 console.error(
 	`${parsed.text.length} characters, ${parsed.spans.length} mapped spans, ${Math.round(performance.now() - started)} ms`,

@@ -1,5 +1,5 @@
 import { fileURLToPath } from "url";
-import { parseTextQuoteSelector, type TextQuoteSelectorFragment } from "./epubLinkParser";
+import { parseStrictTextQuoteSelector, type TextQuoteSelectorFragment } from "./epubLinkParser";
 import { isSafeVaultPdfPath } from "./safeVaultPath";
 import { MAX_QUOTED_PASSAGE_CHARACTERS } from "./sourceLimits";
 
@@ -35,32 +35,6 @@ function integer(value: string, minimum: number): number | null {
 	if (!/^\d+$/.test(value)) return null;
 	const result = Number(value);
 	return Number.isSafeInteger(result) && result >= minimum ? result : null;
-}
-
-function strictSelector(fragment: string): TextQuoteSelectorFragment | null {
-	// EPUB accepts historically truncated selector syntax. PDF links are new, so
-	// require complete delimiters and reject duplicate or unknown fields.
-	const inner =
-		fragment.startsWith("selector%28") && fragment.endsWith("%29")
-			? fragment.slice(11, -3)
-			: fragment.startsWith("selector(") && fragment.endsWith(")")
-				? fragment.slice(9, -1)
-				: null;
-	if (inner === null) return null;
-	const keys = new Set<string>();
-	for (const pair of inner.split(",")) {
-		const equal = pair.indexOf("=");
-		if (equal < 1) return null;
-		const key = pair.slice(0, equal);
-		if (!["type", "exact", "prefix", "suffix"].includes(key) || keys.has(key)) return null;
-		keys.add(key);
-		if (key === "type" && pair.slice(equal + 1) !== "TextQuoteSelector") return null;
-	}
-	if (!keys.has("type")) return null;
-	const parsed = parseTextQuoteSelector(fragment);
-	if (!parsed || typeof parsed.exact !== "string") return null;
-	const selector = { exact: parsed.exact, prefix: parsed.prefix, suffix: parsed.suffix };
-	return isSupportedPdfSelector(selector) ? selector : null;
 }
 
 /** Parse Quote Leap PDF citations; malformed anchors never downgrade to a page link. */
@@ -112,8 +86,8 @@ export function parsePdfLink(input: string): ParsedPdfLink | null {
 			if (page === null) return null;
 			result.page = page;
 		} else if (key === "selector") {
-			const selector = strictSelector(part);
-			if (!selector) return null;
+			const selector = parseStrictTextQuoteSelector(part);
+			if (!selector || !isSupportedPdfSelector(selector)) return null;
 			result.selector = selector;
 		} else if (key === "selection") {
 			const values = part

@@ -1,3 +1,4 @@
+import type { MarkdownView } from "obsidian";
 // Isolate Obsidian mocks from the rest of the test suite.
 import assert from "node:assert/strict";
 import { stdout } from "node:process";
@@ -90,7 +91,8 @@ const editorInfoField = StateField.define<TestMarkdownView | null>({
 	update: (value) => value,
 });
 const notices: string[] = [];
-let selectedSource: ((source: SourceDocument) => void) | undefined;
+let selectedSource: ((source: SourceDocument, processAll: boolean) => void) | undefined;
+let offersProcessAll = false;
 await mock.module("obsidian", () => ({
 	editorInfoField,
 	MarkdownView: TestMarkdownView,
@@ -106,10 +108,12 @@ await mock.module("../../src/ui/sourceSelector", () => ({
 	SourceSelector: class {
 		constructor(
 			_app: unknown,
-			private readonly onChoose: (source: SourceDocument) => void,
+			private readonly onChoose: (source: SourceDocument, processAll: boolean) => void,
+			private readonly offerProcessAll = false,
 		) {}
 		open(): void {
 			selectedSource = this.onChoose;
+			offersProcessAll = this.offerProcessAll;
 		}
 	},
 }));
@@ -129,11 +133,11 @@ const source: SourceDocument = {
 	createSourceLink: () => "[↗](source.md)",
 };
 
-function chooseSource(document: SourceDocument = source): void {
+function chooseSource(document: SourceDocument = source, processAll = offersProcessAll): void {
 	const onChoose = selectedSource;
 	assert(onChoose, "The command opened the source picker");
 	selectedSource = undefined;
-	onChoose(document);
+	onChoose(document, processAll);
 }
 
 {
@@ -220,7 +224,8 @@ for (const process of [processQuoteUnderCursor, processAllQuotes]) {
 		assert.equal(buttons()[1]?.type, "button");
 		assert.equal(buttons()[1]?.getAttribute("aria-label"), "Process this quote");
 		buttons()[1]!.click();
-		chooseSource();
+		assert(offersProcessAll);
+		chooseSource(source, false);
 		assert.equal(buttons().length, 1);
 		assert.equal(
 			note.editor.getValue(),
@@ -231,9 +236,26 @@ for (const process of [processQuoteUnderCursor, processAllQuotes]) {
 				"> " + second + " [↗](source.md)",
 			].join("\n"),
 		);
+		buttons()[0]!.click();
+		assert(!offersProcessAll);
+		chooseSource();
+		assert.equal(buttons().length, 0);
 	} finally {
 		editor.destroy();
 	}
+}
+
+{
+	const note = new TestMarkdownView(["quote " + first, "", "quote " + second].join("\n"));
+	const { processQuoteAtOffset } = await import("../../src/commands/processQuoteUnderCursor");
+	processQuoteAtOffset(note as unknown as MarkdownView, 0, true);
+	assert(offersProcessAll);
+	chooseSource();
+	assert.equal(
+		note.editor.getValue(),
+		["> " + first + " [↗](source.md)", "", "> " + second + " [↗](source.md)"].join("\n"),
+	);
+	assert.equal(note.editor.transactions.length, 1);
 }
 
 stdout.write("Quote command regressions passed\n");

@@ -8,7 +8,7 @@ export function getReplacementText(result: QuoteProcessResult): string | null {
 
 /** Convert successful quote-processing results into one editor transaction. */
 export function createEditorChanges(
-	quotes: QuoteParagraph[],
+	quotes: readonly QuoteParagraph[],
 	results: QuoteProcessResult[],
 	offsetToPos: (offset: number) => EditorPosition,
 ): EditorChange[] {

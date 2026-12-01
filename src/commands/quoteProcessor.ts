@@ -65,7 +65,7 @@ export function processQuoteWithSource(
  */
 export function applyQuoteResults(
 	editor: Editor,
-	quotes: QuoteParagraph[],
+	quotes: readonly QuoteParagraph[],
 	results: QuoteProcessResult[],
 ): void {
 	const changes = createEditorChanges(quotes, results, (offset) => editor.offsetToPos(offset));

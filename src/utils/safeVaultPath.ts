@@ -1,5 +1,5 @@
 /** Return whether a decoded path names a file strictly inside an Obsidian vault. */
-function isSafeVaultRelativePath(path: string): boolean {
+export function isSafeVaultRelativePath(path: string): boolean {
 	if (!path || path.includes("\0") || path.includes("\\")) return false;
 	if (path.startsWith("/") || /^[a-z][a-z\d+.-]*:/i.test(path)) return false;
 

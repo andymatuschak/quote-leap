@@ -75,6 +75,31 @@ describe("native PDF range geometry", () => {
 		]);
 	});
 
+	it("fills justified word spaces without crossing a gutter or merging another line", () => {
+		for (const scale of [1, 2]) {
+			const rect = (left: number, top: number, width: number) => ({
+				left: left * scale,
+				top: top * scale,
+				width: width * scale,
+				height: 12 * scale,
+			});
+			expect(
+				mergePdfHighlightRects([
+					rect(38, 10, 10),
+					rect(100, 10, 20),
+					rect(10, 10, 20),
+					rect(10, 24, 15),
+				]),
+			).toEqual([rect(10, 10, 38), rect(100, 10, 20), rect(10, 24, 15)]);
+		}
+	});
+
+	it("keeps columns separate when the right column starts slightly higher", () => {
+		const right = { left: 430, top: 120, width: 73, height: 12 };
+		const left = { left: 45, top: 120.5, width: 90, height: 12 };
+		expect(mergePdfHighlightRects([left, right])).toEqual([left, right]);
+	});
+
 	it("projects, clips and rejects empty rectangles using current page size and scale", () => {
 		const page = { left: 100, top: 200, width: 404, height: 604 };
 		const metrics = {

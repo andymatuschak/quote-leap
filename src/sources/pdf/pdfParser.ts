@@ -1,5 +1,4 @@
 import { setTimeout as startDeadlineTimer, clearTimeout as clearDeadlineTimer } from "timers";
-import { requireSupportedSourceSize } from "../../utils/sourceLimits";
 import { reconstructPdfText, type PdfTextItem, type PdfTextPage } from "./pdfText";
 import { normalizePdfItems } from "./pdfGeometry";
 
@@ -47,7 +46,6 @@ export async function parsePdf(
 	runtime: PdfJsRuntime,
 	timeoutMs = 60_000,
 ): Promise<ParsedPdf> {
-	requireSupportedSourceSize(data.byteLength);
 	if (!runtime || typeof runtime.getDocument !== "function") {
 		throw new Error("Obsidian's PDF engine is unavailable. Please update Obsidian and retry.");
 	}

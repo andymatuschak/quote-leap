@@ -5,7 +5,7 @@ import {
 	type EditorView,
 	type ViewUpdate,
 } from "@codemirror/view";
-import { editorInfoField, MarkdownView, setIcon } from "obsidian";
+import { editorInfoField, MarkdownView } from "obsidian";
 import { processQuoteAtOffset } from "../commands/processQuoteUnderCursor";
 import { detectQuoteParagraphs } from "../quoteDetection";
 
@@ -24,17 +24,19 @@ class ProcessQuoteButton extends WidgetType {
 		button.className = "quote-leap-process-quote";
 		button.setAttribute("aria-label", "Process this quote");
 		button.title = "Process this quote";
-		setIcon(button, "quote");
+		button.textContent = "\u201C";
 		button.addEventListener("click", (event) => {
 			event.stopPropagation();
 			const note = view.state.field(editorInfoField, false);
 			if (note instanceof MarkdownView && !view.state.readOnly) {
-				processQuoteAtOffset(note, this.offset);
+				processQuoteAtOffset(note, this.offset, true);
 			}
 		});
 		return button;
 	}
 }
+
+const directiveLine = Decoration.line({ class: "quote-leap-directive-line" });
 
 function buildDecorations(view: EditorView) {
 	if (
@@ -44,12 +46,17 @@ function buildDecorations(view: EditorView) {
 		return Decoration.none;
 	}
 	return Decoration.set(
-		detectQuoteParagraphs(view.state.doc.toString()).map((quote) =>
-			Decoration.widget({
-				widget: new ProcessQuoteButton(quote.startOffset),
-				side: -1,
-			}).range(quote.startOffset),
-		),
+		detectQuoteParagraphs(view.state.doc.toString()).flatMap((quote) => {
+			const lineStart = view.state.doc.lineAt(quote.startOffset).from;
+			return [
+				directiveLine.range(lineStart),
+				Decoration.widget({
+					widget: new ProcessQuoteButton(quote.startOffset),
+					side: -1,
+				}).range(lineStart),
+			];
+		}),
+		true,
 	);
 }
 

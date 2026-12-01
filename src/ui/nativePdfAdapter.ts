@@ -136,33 +136,50 @@ export function pdfItemRange(root: HTMLElement, start: number, end: number): Ran
 	return range;
 }
 
-/** Merge touching fragments on one line only, never bridge columns or paragraph gaps. */
+/** Fill word spaces between highlighted fragments on the same line. */
 export function mergePdfHighlightRects(rects: readonly PdfHighlightRect[]): PdfHighlightRect[] {
 	const sorted = rects
 		.filter(
 			(rect) =>
 				Object.values(rect).every(Number.isFinite) && rect.width > 0 && rect.height > 0,
 		)
-		.map((rect) => ({ ...rect }))
 		.sort((a, b) => a.top - b.top || a.left - b.left);
-	const merged: PdfHighlightRect[] = [];
+	const lines: PdfHighlightRect[][] = [];
 	for (const rect of sorted) {
-		const previous = merged.at(-1);
-		const sameLine =
-			previous &&
-			Math.abs(previous.top - rect.top) <= 1 &&
-			Math.abs(previous.height - rect.height) <= 1;
-		if (sameLine && rect.left <= previous.left + previous.width + 1) {
-			const left = Math.min(previous.left, rect.left);
-			const top = Math.min(previous.top, rect.top);
-			merged[merged.length - 1] = {
-				left,
-				top,
-				width: Math.max(previous.left + previous.width, rect.left + rect.width) - left,
-				height: Math.max(previous.top + previous.height, rect.top + rect.height) - top,
-			};
+		const line = lines.at(-1);
+		const first = line?.[0];
+		if (
+			line &&
+			first &&
+			Math.abs(first.top - rect.top) <= 1 &&
+			Math.abs(first.height - rect.height) <= 1
+		) {
+			line.push(rect);
 		} else {
-			merged.push(rect);
+			lines.push([rect]);
+		}
+	}
+	const merged: PdfHighlightRect[] = [];
+	for (const line of lines) {
+		line.sort((a, b) => a.left - b.left);
+		let run: PdfHighlightRect | undefined;
+		for (const rect of line) {
+			// Justified text can have wide word spaces. Scale the allowance with
+			// text size, and leave larger gaps (such as column gutters) open.
+			const wordGap = 0.8 * Math.min(line[0]!.height, rect.height);
+			if (run && rect.left <= run.left + run.width + wordGap) {
+				const top = Math.min(run.top, rect.top);
+				run = {
+					left: run.left,
+					top,
+					width: Math.max(run.left + run.width, rect.left + rect.width) - run.left,
+					height: Math.max(run.top + run.height, rect.top + rect.height) - top,
+				};
+				merged[merged.length - 1] = run;
+			} else {
+				run = { ...rect };
+				merged.push(run);
+			}
 		}
 	}
 	return merged;
